@@ -49,31 +49,28 @@ jobs:
           const url = new URL(process.env.HOOK.trim());
           if(url.origin !== 'https://lolka.app' || !url.pathname.startsWith('/api/webhooks/')) throw Error('Check BORZ_RANK');
           url.searchParams.set('wait','true');
-          async function send(id) {
-            const dest = new URL(url);
-            if(id) dest.pathname += '/messages/'+id;
-            const body = new FormData();
-            body.append('content','TEAM BORZ • Рейтинг игроков');
-            body.append('files[0]',new Blob([png],{type:'image/png'}),'rank.png');
-            const res = await fetch(dest,{method:id?'PATCH':'POST',body,redirect:'error',signal:AbortSignal.timeout(25000)});
-            console.log(id?'Edit':'Send',res.status);
-            return res;
-          }
           (async()=>{
-            if(last.hash===hash) return console.log('Unchanged');
-            let id=last.id, edit=last.edit;
-            if(edit && id){
-              if(!(await send(id)).ok) throw Error('Edit failed');
-            } else {
-              const response=await send();
-              if(!response.ok) throw Error('Send failed');
-              const data=await response.json();
-              id=String(data.id);
+            const id=last.id;
+            if(!/^\d+$/.test(id)) throw Error('Missing message id');
+            if(last.single && last.hash===hash) return console.log('Unchanged');
+            url.pathname+='/messages/'+id;
+            const content='TEAM BORZ • Рейтинг игроков';
+            async function patch(body,headers={}) {
+              const res=await fetch(url,{method:'PATCH',body,headers,redirect:'error',signal:AbortSignal.timeout(25000)});
+              console.log('Edit',res.status);
+              if(!res.ok) throw Error();
+              const data=await res.json();
               console.log('Attachments',data.attachments?.length);
-              edit=false;
-              if(!last.hash && /^\d+$/.test(id)) edit=await send(id).then(r=>r.ok).catch(()=>false);
+              if(String(data.id)!==id || !Array.isArray(data.attachments)) throw Error();
+              return data.attachments;
             }
-            fs.writeFileSync('state.json',JSON.stringify({id,hash,edit}));
+            const body=new FormData();
+            body.append('content',content);
+            body.append('files[0]',new Blob([png],{type:'image/png'}),'rank.png');
+            const remaining=await patch(JSON.stringify({content,attachments:[]}),{'Content-Type':'application/json'});
+            if(remaining.length) throw Error();
+            if((await patch(body)).length!==1) throw Error();
+            fs.writeFileSync('state.json',JSON.stringify({id,hash,single:true}));
             fs.appendFileSync(process.env.GITHUB_OUTPUT,'changed=yes\n');
           })().catch(()=>{console.error('Delivery failed');process.exitCode=1});
           JS
