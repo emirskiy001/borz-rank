@@ -2,7 +2,7 @@ name: BORZ RANK
 on:
   workflow_dispatch:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '11,26,41,56 * * * *'
 concurrency: borz-rank
 permissions: {}
 jobs:
@@ -52,9 +52,9 @@ jobs:
           (async()=>{
             const id=last.id;
             if(!/^\d+$/.test(id)) throw Error('Missing message id');
-            if(last.single && last.hash===hash) return console.log('Unchanged');
+            if(last.stamped && last.hash===hash) return console.log('Unchanged');
             url.pathname+='/messages/'+id;
-            const content='TEAM BORZ • Рейтинг игроков';
+            const content='TEAM BORZ • Рейтинг игроков • '+new Date().toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' МСК';
             async function patch(body,headers={}) {
               const res=await fetch(url,{method:'PATCH',body,headers,redirect:'error',signal:AbortSignal.timeout(25000)});
               console.log('Edit',res.status);
@@ -66,11 +66,11 @@ jobs:
             }
             const body=new FormData();
             body.append('content',content);
-            body.append('files[0]',new Blob([png],{type:'image/png'}),'rank.png');
+            body.append('files[0]',new Blob([png],{type:'image/png'}),'rank-'+hash.slice(0,12)+'.png');
             const remaining=await patch(JSON.stringify({content,attachments:[]}),{'Content-Type':'application/json'});
             if(remaining.length) throw Error();
             if((await patch(body)).length!==1) throw Error();
-            fs.writeFileSync('state.json',JSON.stringify({id,hash,single:true}));
+            fs.writeFileSync('state.json',JSON.stringify({id,hash,stamped:true}));
             fs.appendFileSync(process.env.GITHUB_OUTPUT,'changed=yes\n');
           })().catch(()=>{console.error('Delivery failed');process.exitCode=1});
           JS
