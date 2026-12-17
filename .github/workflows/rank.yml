@@ -1,8 +1,12 @@
 name: BORZ RANK
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+concurrency: borz-rank
 permissions: {}
 jobs:
-  preview:
+  rank:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -27,8 +31,54 @@ jobs:
             } finally { await browser.close(); }
           })().catch(e=>{console.error(e);process.exitCode=1});
           JS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: borz-preview
-          path: rank.png
-          retention-days: 1
+          path: state.json
+          key: borz-v1-${{ github.run_id }}
+          restore-keys: borz-v1-
+      - name: Publish changed ranking
+        id: publish
+        env:
+          HOOK: ${{ secrets.BORZ_RANK }}
+        run: |
+          node <<'JS'
+          const fs = require('fs');
+          const png = fs.readFileSync('rank.png');
+          const hash = require('crypto').createHash('sha256').update(png).digest('hex');
+          const last = fs.existsSync('state.json') ? JSON.parse(fs.readFileSync('state.json')) : {};
+          const url = new URL(process.env.HOOK.trim());
+          if(url.origin !== 'https://lolka.app' || !url.pathname.startsWith('/api/webhooks/')) throw Error('Check BORZ_RANK');
+          url.searchParams.set('wait','true');
+          async function send(id) {
+            const dest = new URL(url);
+            if(id) dest.pathname += '/messages/'+id;
+            const body = new FormData();
+            body.append('content','TEAM BORZ • Рейтинг игроков');
+            body.append('files[0]',new Blob([png],{type:'image/png'}),'rank.png');
+            const res = await fetch(dest,{method:id?'PATCH':'POST',body,redirect:'error',signal:AbortSignal.timeout(25000)});
+            console.log(id?'Edit':'Send',res.status);
+            return res;
+          }
+          (async()=>{
+            if(last.hash===hash) return console.log('Unchanged');
+            let id=last.id, edit=last.edit;
+            if(edit && id){
+              if(!(await send(id)).ok) throw Error('Edit failed');
+            } else {
+              const response=await send();
+              if(!response.ok) throw Error('Send failed');
+              const data=await response.json();
+              id=String(data.id);
+              console.log('Attachments',data.attachments?.length);
+              edit=false;
+              if(!last.hash && /^\d+$/.test(id)) edit=await send(id).then(r=>r.ok).catch(()=>false);
+            }
+            fs.writeFileSync('state.json',JSON.stringify({id,hash,edit}));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT,'changed=yes\n');
+          })().catch(()=>{console.error('Delivery failed');process.exitCode=1});
+          JS
+      - uses: actions/cache/save@v4
+        if: steps.publish.outputs.changed == 'yes'
+        with:
+          path: state.json
+          key: borz-v1-${{ github.run_id }}
