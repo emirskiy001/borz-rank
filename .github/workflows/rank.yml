@@ -2,7 +2,7 @@ name: BORZ RANK
 on:
   workflow_dispatch:
   schedule:
-    - cron: '11,26,41,56 * * * *'
+- cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
 concurrency: borz-rank
 permissions: {}
 jobs:
